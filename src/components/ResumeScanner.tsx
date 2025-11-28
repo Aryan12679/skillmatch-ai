@@ -2,13 +2,23 @@ import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Upload, ArrowRight, CheckCircle2, AlertCircle, Lightbulb, X, FileText } from "lucide-react";
+import { Upload, ArrowRight, CheckCircle2, AlertCircle, Lightbulb, X, FileText, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { supabase } from "@/integrations/supabase/client";
+
+interface AnalysisResult {
+  matchScore: number;
+  matchingSkills: string[];
+  missingSkills: string[];
+  improvementTips: string[];
+}
 
 const ResumeScanner = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [jobDescription, setJobDescription] = useState("");
   const [isDragging, setIsDragging] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
@@ -62,7 +72,7 @@ const ResumeScanner = () => {
     if (file) handleFileSelect(file);
   };
 
-  const handleAnalyze = () => {
+  const handleAnalyze = async () => {
     if (!selectedFile) {
       toast({
         title: "No resume uploaded",
@@ -81,10 +91,37 @@ const ResumeScanner = () => {
       return;
     }
 
-    toast({
-      title: "Analysis started",
-      description: "Processing your resume...",
-    });
+    setIsAnalyzing(true);
+    setAnalysisResult(null);
+
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-resume', {
+        body: { jobDescription }
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      if (data.error) {
+        throw new Error(data.error);
+      }
+
+      setAnalysisResult(data);
+      toast({
+        title: "Analysis complete!",
+        description: `Your resume scores ${data.matchScore}% match`,
+      });
+    } catch (error) {
+      console.error('Analysis error:', error);
+      toast({
+        title: "Analysis failed",
+        description: error.message || "Failed to analyze resume. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
   return (
@@ -191,42 +228,76 @@ const ResumeScanner = () => {
             size="lg" 
             className="px-12 py-6 text-lg shadow-glow"
             onClick={handleAnalyze}
+            disabled={isAnalyzing}
           >
-            Analyze Match
-            <ArrowRight className="ml-2 h-5 w-5" />
+            {isAnalyzing ? (
+              <>
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                Analyzing...
+              </>
+            ) : (
+              <>
+                Analyze Match
+                <ArrowRight className="ml-2 h-5 w-5" />
+              </>
+            )}
           </Button>
         </div>
 
-        {/* Sample Results */}
-        <Card className="p-8 glass-card">
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-gradient-to-br from-primary/20 to-accent/20 mb-4 shadow-glow">
-              <span className="text-4xl font-bold gradient-text">87%</span>
-            </div>
-            <h3 className="text-2xl font-semibold mb-2">Match Score</h3>
-            <p className="text-muted-foreground">Your resume is a strong match for this position</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="text-center p-6 rounded-xl bg-gradient-to-br from-green-500/10 to-emerald-500/10">
-              <CheckCircle2 className="w-8 h-8 mx-auto mb-3 text-green-600" />
-              <h4 className="font-semibold mb-2">Matching Skills</h4>
-              <p className="text-sm text-muted-foreground">React, TypeScript, Node.js, Python</p>
+        {/* Results */}
+        {analysisResult && (
+          <Card className="p-8 glass-card animate-fade-in">
+            <div className="text-center mb-8">
+              <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-gradient-to-br from-primary/20 to-accent/20 mb-4 shadow-glow">
+                <span className="text-4xl font-bold gradient-text">{analysisResult.matchScore}%</span>
+              </div>
+              <h3 className="text-2xl font-semibold mb-2">Match Score</h3>
+              <p className="text-muted-foreground">
+                {analysisResult.matchScore >= 80 ? 'Excellent match!' : 
+                 analysisResult.matchScore >= 60 ? 'Good match with room for improvement' : 
+                 'Consider strengthening your skills'}
+              </p>
             </div>
 
-            <div className="text-center p-6 rounded-xl bg-gradient-to-br from-orange-500/10 to-red-500/10">
-              <AlertCircle className="w-8 h-8 mx-auto mb-3 text-orange-600" />
-              <h4 className="font-semibold mb-2">Missing Skills</h4>
-              <p className="text-sm text-muted-foreground">AWS, Docker, Kubernetes</p>
-            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="text-center p-6 rounded-xl bg-gradient-to-br from-green-500/10 to-emerald-500/10">
+                <CheckCircle2 className="w-8 h-8 mx-auto mb-3 text-green-600" />
+                <h4 className="font-semibold mb-2">Matching Skills</h4>
+                <div className="space-y-1">
+                  {analysisResult.matchingSkills.map((skill, idx) => (
+                    <div key={idx} className="text-sm text-muted-foreground bg-green-500/5 px-2 py-1 rounded">
+                      {skill}
+                    </div>
+                  ))}
+                </div>
+              </div>
 
-            <div className="text-center p-6 rounded-xl bg-gradient-to-br from-blue-500/10 to-cyan-500/10">
-              <Lightbulb className="w-8 h-8 mx-auto mb-3 text-blue-600" />
-              <h4 className="font-semibold mb-2">Improvement Tips</h4>
-              <p className="text-sm text-muted-foreground">Add cloud computing experience</p>
+              <div className="text-center p-6 rounded-xl bg-gradient-to-br from-orange-500/10 to-red-500/10">
+                <AlertCircle className="w-8 h-8 mx-auto mb-3 text-orange-600" />
+                <h4 className="font-semibold mb-2">Missing Skills</h4>
+                <div className="space-y-1">
+                  {analysisResult.missingSkills.map((skill, idx) => (
+                    <div key={idx} className="text-sm text-muted-foreground bg-orange-500/5 px-2 py-1 rounded">
+                      {skill}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="text-center p-6 rounded-xl bg-gradient-to-br from-blue-500/10 to-cyan-500/10">
+                <Lightbulb className="w-8 h-8 mx-auto mb-3 text-blue-600" />
+                <h4 className="font-semibold mb-2">Improvement Tips</h4>
+                <div className="space-y-2 text-left">
+                  {analysisResult.improvementTips.map((tip, idx) => (
+                    <div key={idx} className="text-sm text-muted-foreground bg-blue-500/5 px-3 py-2 rounded">
+                      • {tip}
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
-        </Card>
+          </Card>
+        )}
       </div>
     </section>
   );
