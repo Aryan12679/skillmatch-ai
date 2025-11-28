@@ -1,9 +1,92 @@
+import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Upload, ArrowRight, CheckCircle2, AlertCircle, Lightbulb } from "lucide-react";
+import { Upload, ArrowRight, CheckCircle2, AlertCircle, Lightbulb, X, FileText } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
 
 const ResumeScanner = () => {
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [jobDescription, setJobDescription] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { toast } = useToast();
+
+  const handleFileSelect = (file: File) => {
+    const validTypes = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+    const maxSize = 5 * 1024 * 1024; // 5MB
+
+    if (!validTypes.includes(file.type)) {
+      toast({
+        title: "Invalid file type",
+        description: "Please upload a PDF, DOC, or DOCX file",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (file.size > maxSize) {
+      toast({
+        title: "File too large",
+        description: "Please upload a file smaller than 5MB",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setSelectedFile(file);
+    toast({
+      title: "File uploaded successfully",
+      description: `${file.name} is ready to analyze`,
+    });
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files[0];
+    if (file) handleFileSelect(file);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = () => {
+    setIsDragging(false);
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) handleFileSelect(file);
+  };
+
+  const handleAnalyze = () => {
+    if (!selectedFile) {
+      toast({
+        title: "No resume uploaded",
+        description: "Please upload your resume first",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (!jobDescription.trim()) {
+      toast({
+        title: "No job description",
+        description: "Please paste the job description",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    toast({
+      title: "Analysis started",
+      description: "Processing your resume...",
+    });
+  };
+
   return (
     <section className="py-24 px-4 bg-muted/30">
       <div className="container mx-auto max-w-6xl">
@@ -26,15 +109,63 @@ const ResumeScanner = () => {
               <h3 className="text-2xl font-semibold">Upload Resume</h3>
             </div>
             
-            <div className="border-2 border-dashed border-border rounded-xl p-12 text-center hover:border-primary/50 transition-colors cursor-pointer group">
-              <Upload className="w-12 h-12 mx-auto mb-4 text-muted-foreground group-hover:text-primary transition-colors" />
-              <p className="text-sm text-muted-foreground mb-2">
-                Drag and drop your resume here, or click to browse
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Supports PDF, DOC, DOCX (Max 5MB)
-              </p>
-            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.doc,.docx"
+              onChange={handleFileInputChange}
+              className="hidden"
+            />
+            
+            {!selectedFile ? (
+              <div
+                onDrop={handleDrop}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onClick={() => fileInputRef.current?.click()}
+                className={`border-2 border-dashed rounded-xl p-12 text-center transition-all cursor-pointer ${
+                  isDragging
+                    ? "border-primary bg-primary/5"
+                    : "border-border hover:border-primary/50"
+                }`}
+              >
+                <Upload className={`w-12 h-12 mx-auto mb-4 transition-colors ${
+                  isDragging ? "text-primary" : "text-muted-foreground"
+                }`} />
+                <p className="text-sm text-muted-foreground mb-2">
+                  Drag and drop your resume here, or click to browse
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Supports PDF, DOC, DOCX (Max 5MB)
+                </p>
+              </div>
+            ) : (
+              <div className="border border-border rounded-xl p-6">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center">
+                      <FileText className="w-6 h-6 text-primary" />
+                    </div>
+                    <div>
+                      <p className="font-medium">{selectedFile.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {(selectedFile.size / 1024).toFixed(2)} KB
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedFile(null);
+                    }}
+                  >
+                    <X className="w-4 h-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </Card>
 
           {/* Job Description Section */}
@@ -49,12 +180,18 @@ const ResumeScanner = () => {
             <Textarea
               placeholder="Paste the job description here..."
               className="min-h-[200px] resize-none"
+              value={jobDescription}
+              onChange={(e) => setJobDescription(e.target.value)}
             />
           </Card>
         </div>
 
         <div className="text-center mb-12">
-          <Button size="lg" className="px-12 py-6 text-lg shadow-glow">
+          <Button 
+            size="lg" 
+            className="px-12 py-6 text-lg shadow-glow"
+            onClick={handleAnalyze}
+          >
             Analyze Match
             <ArrowRight className="ml-2 h-5 w-5" />
           </Button>
