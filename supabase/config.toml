@@ -1,0 +1,4 @@
+project_id = "xzjmlcrkvijjoyazstlx"
+
+[functions.analyze-resume]
+verify_jwt = false
